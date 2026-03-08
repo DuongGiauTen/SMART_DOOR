@@ -43,15 +43,14 @@ void setup()
   xTempSemaphore = xSemaphoreCreateBinary();
   xHumiSemaphore = xSemaphoreCreateBinary(); 
 
-  // Khởi tạo servo 1 LẦN DUY NHẤT ở đây
+ 
   g_doorServo.attach(DOOR_SERVO_PIN, 544, 2400); // Gắn servo vào chân
   g_doorServo.write(ANGLE_CLOSED); // Đảm bảo cửa ĐÓNG khi khởi động
 
-  // Kiểm tra tất cả
   if (g_logicMutex == NULL || g_sensorMutex == NULL || g_serialMutex == NULL ||
       g_doorSemaphore == NULL || xTempSemaphore == NULL || xHumiSemaphore == NULL) { 
     Serial.println("FATAL ERROR: Failed to create semaphores");
-    // Ở đây bạn có thể dừng hoặc khởi động lại
+ 
   }
   
 
