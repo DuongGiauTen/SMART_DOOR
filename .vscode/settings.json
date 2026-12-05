@@ -15,5 +15,6 @@
         "initializer_list": "cpp",
         "span": "cpp",
         "regex": "cpp"
-    }
+    },
+    "cmake.sourceDirectory": "C:/Users/my pc/OneDrive/Tài liệu/PlatformIO/Projects/BTL_TKLL/YoloUNO_v1.2/Yolo_Uno_v1.2/lib/ArduinoJson/src"
 }

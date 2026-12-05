@@ -6,7 +6,7 @@ void neo_blinky(void *pvParameters) {
     Adafruit_NeoPixel strip(LED_COUNT, NEO_PIN, NEO_GRB + NEO_KHZ800);
     strip.begin();
     strip.clear();
-
+    strip.setBrightness(30);
     // Đặt màu mặc định (tương ứng HUMI_LOW)
     strip.setPixelColor(0, strip.Color(0, 0, 255)); // Xanh dương = Khô
     strip.show();

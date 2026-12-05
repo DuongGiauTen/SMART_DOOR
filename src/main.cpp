@@ -44,8 +44,8 @@ void setup()
   xHumiSemaphore = xSemaphoreCreateBinary(); 
 
  
-  g_doorServo.attach(DOOR_SERVO_PIN, 544, 2400); // Gắn servo vào chân
-  g_doorServo.write(ANGLE_CLOSED); // Đảm bảo cửa ĐÓNG khi khởi động
+  g_doorServo.attach(DOOR_SERVO_PIN, 544, 2400); 
+  g_doorServo.write(ANGLE_CLOSED); 
 
   if (g_logicMutex == NULL || g_sensorMutex == NULL || g_serialMutex == NULL ||
       g_doorSemaphore == NULL || xTempSemaphore == NULL || xHumiSemaphore == NULL) { 
@@ -67,7 +67,9 @@ void setup()
   xTaskCreate(lcd_task, "LCD Task", 2048, NULL, 2, NULL);
   xTaskCreate(door_task, "Door Task", 2048, NULL, 2, NULL);
   xTaskCreate(logic_task, "Logic Task", 4096, NULL, 3, NULL);
-  xTaskCreate(rfid_task, "RFID Task", 4096, NULL, 2, NULL);
+  if (xTaskCreate(rfid_task, "RFID Task", 4096, NULL, 2, NULL) != pdPASS) {
+    Serial.println("[RFID_DIAG] ERROR: Failed to create RFID task.");
+  }
 }
 
 void loop()

@@ -4,20 +4,20 @@
 float glob_temperature = 0;
 float glob_humidity = 0;
 
-String WIFI_SSID =  "ACLAB";
-String WIFI_PASS = "ACLAB2023";
+String WIFI_SSID =  "nice";
+String WIFI_PASS = "00000000";
 String CORE_IOT_TOKEN;
 String CORE_IOT_SERVER;
 String CORE_IOT_PORT;
 
-String ssid = "ACLAB";
-String password = "ACLAB2023";
-String wifi_ssid = "ACLAB";
-String wifi_password = "ACLAB2023";
+String ssid = "nice";
+String password = "00000000";
+String wifi_ssid = "nice";
+String wifi_password = "00000000";
 boolean isWifiConnected = false;
 SemaphoreHandle_t xBinarySemaphoreInternet = xSemaphoreCreateBinary();
 
-// --- Merged from global copy.cpp ---
+
 int button1 = 0;
 bool taskFlag = false;
 int x = 0;

@@ -38,15 +38,52 @@ String getUIDString(byte *uid, byte size) {
     return uidStr;
 }
 
+// Read the same register at a lower clock without changing card-reader settings.
+static byte readVersionAtClock(uint32_t clockHz) {
+    SPI.beginTransaction(SPISettings(clockHz, MSBFIRST, SPI_MODE0));
+    digitalWrite(SS_PIN, LOW);
+    SPI.transfer(0x80 | MFRC522::VersionReg);
+    byte version = SPI.transfer(0);
+    digitalWrite(SS_PIN, HIGH);
+    SPI.endTransaction();
+    return version;
+}
+
 void rfid_task(void *pvParameters) {
+    Serial.printf("[RFID_DIAG] Starting SPI: SS=%d RST=%d SCK=%d MOSI=%d MISO=%d\n",
+                  SS_PIN, RST_PIN, SCK_PIN, MOSI_PIN, MISO_PIN);
     SPI.begin(SCK_PIN, MISO_PIN, MOSI_PIN, SS_PIN);
     rfid.PCD_Init();
+    vTaskDelay(pdMS_TO_TICKS(10));
+    rfid.PCD_DumpVersionToSerial();
+
+    unsigned long lastDiagnosticTime = millis();
     
     Serial.println("RFID Task: Database loaded with " + String(numUsers) + " users.");
 
     while (1) {
-        // Kiểm tra thẻ mới
-        if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) {
+        // Keep diagnostics visible even if Serial Monitor opens after startup.
+        if (millis() - lastDiagnosticTime >= 5000UL) {
+            lastDiagnosticTime = millis();
+            byte version = rfid.PCD_ReadRegister(MFRC522::VersionReg);
+            if (version == 0x00 || version == 0xFF) {
+                Serial.printf("[RFID_DIAG] NO SPI RESPONSE: VersionReg=0x%02X. Check module interface, 3.3V, GND and wiring.\n", version);
+            } else if (version == 0x12) {
+                byte slowVersion = readVersionAtClock(1000000UL);
+                Serial.printf("[RFID_DIAG] VersionReg: 4MHz=0x%02X, 1MHz=0x%02X. Library labels 0x12 as counterfeit chip; check wiring/power before blaming hardware.\n", version, slowVersion);
+            } else {
+                Serial.printf("[RFID_DIAG] VersionReg=0x%02X; waiting for a compatible 13.56 MHz Type A card.\n", version);
+            }
+        }
+
+        // Separate card detection from UID reading so failures are observable.
+        if (!rfid.PICC_IsNewCardPresent()) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        Serial.println("[RFID_DIAG] Card detected; reading UID...");
+        if (!rfid.PICC_ReadCardSerial()) {
+            Serial.println("[RFID_DIAG] UID READ FAILED. Remove the card and tap it again.");
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
