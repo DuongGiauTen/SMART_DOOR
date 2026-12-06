@@ -5,12 +5,24 @@
 DHT20 dht20;
 
 void read_real_sensors() {
-    dht20.read();
+    if (millis() - dht20.lastRead() < 1000 || !dht20.isConnected()) return;
+    if (dht20.requestData() != 0) return;
+
+    // DHT20::read() in the bundled library waits forever if busy never clears.
+    const unsigned long startedAt = millis();
+    while (dht20.isMeasuring()) {
+        if (millis() - startedAt >= 250) return;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (dht20.readData() != 7 || dht20.convert() != DHT20_OK) return;
+
     float temperature = dht20.getTemperature();
     float humidity = dht20.getHumidity();
 
+    if (xSemaphoreTake(g_sensorMutex, pdMS_TO_TICKS(100)) != pdTRUE) return;
     glob_temperature = temperature;
     glob_humidity = humidity;
+    xSemaphoreGive(g_sensorMutex);
     
     // In ra Serial để kiểm tra
     if (g_serialMutex != NULL && xSemaphoreTake(g_serialMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
@@ -30,26 +42,6 @@ void temp_humi_monitor(void *pvParameters) {
         float temp = glob_temperature;
         float humi = glob_humidity;
 
-        // === LOGIC BÁO CHÁY ===
-        if (temp >= FIRE_THRESHOLD) {
-            // Dùng Mutex để kiểm tra và cập nhật trạng thái
-            if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
-                
-                // Chỉ kích hoạt nếu chưa ở trạng thái báo cháy (Tránh spam)
-                if (g_systemState != FIRE_ALARM) {
-                    Serial.println("!!! ALARM: TEMP TOO HIGH - OPENING DOOR !!!");
-                    
-                    g_systemState = FIRE_ALARM; // Cập nhật trạng thái hệ thống
-                    g_doorState = true;         // Cập nhật biến cửa MỞ
-                    
-                    // Đánh thức Door Task ngay lập tức
-                    xSemaphoreGive(g_doorSemaphore);
-                }
-                
-                // QUAN TRỌNG: Chỉ trả Mutex khi đã lấy thành công
-                xSemaphoreGive(g_logicMutex);
-            }
-        }
 
         // === LOGIC CẬP NHẬT BIẾN TOÀN CỤC (CHO ĐÈN LED) ===
         TemperState newTempState;

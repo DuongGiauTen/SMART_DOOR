@@ -3,8 +3,6 @@
 #include "led_blinky.h"
 #include "neo_blinky.h"
 #include "temp_humi_monitor.h"
-// #include "mainserver.h"
-// #include "tinyml.h"
 #include "coreiot.h"
 #include "task_rfid.h"
 
@@ -12,15 +10,12 @@
 #include <LiquidCrystal_I2C.h>
 
 // include task
-#include "task_check_info.h"
-#include "task_toogle_boot.h"
-#include "task_wifi.h"
-#include "task_webserver.h"
-//#include "task_core_iot.h"
 #include "button.h"
 #include "lcd.h"
 #include "door.h"
-#include "logic.h" 
+#include "logic.h"
+#include "device_settings.h"
+#include "task_network_setup.h"
 #define DOOR_SERVO_PIN 38 
 #define ANGLE_CLOSED 0    // Góc khi cửa ĐÓNG (ví dụ 0 độ)
 #define ANGLE_OPEN 90     // Góc khi cửa MỞ (ví dụ 90 độ)   
@@ -28,8 +23,8 @@
 void setup()
 {
   Serial.begin(115200);
-  //check_info_File(0);
   Wire.begin(11, 12); //SDA, SCL
+  Wire.setTimeOut(10); // Bound each I2C transaction if the bus stops responding.
 
   delay(2000);
 
@@ -54,13 +49,16 @@ void setup()
   }
   
 
+  if (!device_settings_begin()) Serial.println("Settings storage unavailable; using defaults.");
+  Serial.printf("[Demo] Current door PIN: %s\n", CORRECT_PASSWORD);
+
   xTaskCreate(led_blinky, "Task LED Blink", 2048, NULL, 2, NULL);
   xTaskCreate(neo_blinky, "Task NEO Blink", 2048, NULL, 2, NULL);
   xTaskCreate(temp_humi_monitor, "Task TEMP HUMI Monitor", 2048, NULL, 2, NULL);
-  // xTaskCreate(main_server_task, "Task Main Server" ,8192  ,NULL  ,2 , NULL);
-  // xTaskCreate( tiny_ml_task, "Tiny ML Task" ,2048  ,NULL  ,2 , NULL);
+  if (xTaskCreate(task_network_setup, "Network Setup Task", 8192, NULL, 2, NULL) != pdPASS) {
+    Serial.println("Failed to create network setup task.");
+  }
   xTaskCreate(coreiot_task, "CoreIOT Task" ,4096  ,NULL  ,2 , NULL);
-  // xTaskCreate(Task_Toogle_BOOT, "Task_Toogle_BOOT", 4096, NULL, 2, NULL);
 
   //new Task
   xTaskCreate(keypad_task, "KeyPad Task", 2048, NULL, 2, NULL);
@@ -74,16 +72,4 @@ void setup()
 
 void loop()
 {
-  // if (check_info_File(1))
-  // {
-  //   if (!Wifi_reconnect())
-  //   {
-  //     Webserver_stop();
-  //   }
-  //   else
-  //   {
-  //     CORE_IOT_reconnect();
-  //   }
-  // }
-  // Webserver_reconnect();
 }

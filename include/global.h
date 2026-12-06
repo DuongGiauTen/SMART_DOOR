@@ -30,8 +30,15 @@ enum SystemState {
 	INCORRECT_PASSWORD,
 	SYSTEM_LOCKED_DOWN,
 	ERROR,
-	FIRE_ALARM,
-	UNKNOWN_CARD
+	UNKNOWN_CARD = 9,
+    CHANGE_PASSWORD_OLD,
+    CHANGE_PASSWORD_NEW,
+    CHANGE_PASSWORD_CONFIRM,
+    CHANGE_PASSWORD_SAVING,
+    PASSWORD_CHANGED,
+    PASSWORD_MISMATCH,
+    PASSWORD_SAVE_FAILED,
+    WIFI_SETUP
 };
 
 enum TemperState{
@@ -60,6 +67,7 @@ extern SystemState g_systemState;
 extern TemperState g_temperState;
 extern HumiState g_humiState;
 extern char g_enteredPassword[7];
+extern char CORRECT_PASSWORD[7];
 extern int g_passwordIndex;
 extern char g_newKey;
 extern bool g_keyReady;

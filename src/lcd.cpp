@@ -3,14 +3,18 @@
 #include <LiquidCrystal_I2C.h>
 #include "lcd.h"
 #include "global.h"
+#include "task_network_setup.h"
 
 // Định nghĩa LCD được chuyển từ lcd.h sang đây để tránh lỗi "multiple definition"
 LiquidCrystal_I2C lcd(0x27, 16, 2); 
 
+static bool lcd_connected() {
+    Wire.beginTransmission(0x27);
+    return Wire.endTransmission() == 0;
+}
+
 void lcd_task(void *pvParameters) {
-    
-    lcd.init();
-    lcd.backlight();
+    bool needsInit = true;
 
     SystemState lastDisplayedState = (SystemState)-1; // Trạng thái đã vẽ lần trước
     
@@ -50,6 +54,19 @@ void lcd_task(void *pvParameters) {
         }
 
         
+        // Retry a missing LCD without blocking the other application tasks.
+        if (!lcd_connected()) {
+            needsInit = true;
+            vTaskDelay(pdMS_TO_TICKS(200));
+            continue;
+        }
+        if (needsInit) {
+            lcd.init();
+            lcd.backlight();
+            lastDisplayedState = (SystemState)-1;
+            needsInit = false;
+        }
+
         // === 2. CẬP NHẬT HIỂN THỊ ===
 
         // Chỉ xóa màn hình nếu trạng thái logic thay đổi
@@ -60,6 +77,16 @@ void lcd_task(void *pvParameters) {
 
         // Hiển thị dựa trên dữ liệu CỤC BỘ (an toàn)
         switch(sysLocal) {
+            case WIFI_SETUP: {
+                NetworkSetupDisplay wifiDisplay;
+                if (network_setup_get_display(wifiDisplay)) {
+                    lcd.setCursor(0, 0);
+                    lcd.print(wifiDisplay.line1);
+                    lcd.setCursor(0, 1);
+                    lcd.print(wifiDisplay.line2);
+                }
+                break;
+            }
             case INITIAL:
                 lcd.setCursor(0, 0);
                 lcd.print("T:");
@@ -143,16 +170,37 @@ void lcd_task(void *pvParameters) {
                 lcd.setCursor(2, 0);
                 lcd.print("Checking...");
                 break;
-            case FIRE_ALARM:
+            case CHANGE_PASSWORD_OLD:
+            case CHANGE_PASSWORD_NEW:
+            case CHANGE_PASSWORD_CONFIRM:
                 lcd.setCursor(0, 0);
-                lcd.print("!! HOA HOAN !!"); // Dòng 1
+                if (sysLocal == CHANGE_PASSWORD_OLD) lcd.print("Current PIN:");
+                else if (sysLocal == CHANGE_PASSWORD_NEW) lcd.print("New PIN:");
+                else lcd.print("Repeat new PIN:");
                 lcd.setCursor(0, 1);
-                lcd.print("MO CUA KHAN CAP"); // Dòng 2: Emergency Open
-                
-                // Nhấp nháy đèn nền LCD để gây chú ý (Optional)
-                lcd.noBacklight();
-                vTaskDelay(pdMS_TO_TICKS(100));
-                lcd.backlight();
+                for (int i = 0; i < passIdxLocal; i++) lcd.print("*");
+                break;
+            case CHANGE_PASSWORD_SAVING:
+                lcd.setCursor(0, 0);
+                lcd.print("Saving PIN...");
+                break;
+            case PASSWORD_CHANGED:
+                lcd.setCursor(0, 0);
+                lcd.print("PIN changed!");
+                lcd.setCursor(0, 1);
+                lcd.print("Saved");
+                break;
+            case PASSWORD_MISMATCH:
+                lcd.setCursor(0, 0);
+                lcd.print("PIN mismatch!");
+                lcd.setCursor(0, 1);
+                lcd.print("Try D again");
+                break;
+            case PASSWORD_SAVE_FAILED:
+                lcd.setCursor(0, 0);
+                lcd.print("Save failed!");
+                lcd.setCursor(0, 1);
+                lcd.print("PIN unchanged");
                 break;
             case UNKNOWN_CARD:
                 lcd.setCursor(0, 0);
@@ -162,6 +210,7 @@ void lcd_task(void *pvParameters) {
                 break;
         }
         
+        if (!lcd_connected()) needsInit = true;
         vTaskDelay(pdMS_TO_TICKS(200)); // Cập nhật LCD mỗi 200ms
     }
 }

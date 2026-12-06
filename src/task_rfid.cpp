@@ -19,8 +19,8 @@ struct User {
 // Em hãy điền mã thẻ thật vào đây
 User authorizedUsers[] = {
     {"Tran Minh Duong : 2310609",  {0x62, 0x5C, 0xDC, 0x73}}, // Người số 1
-    {"Nguyen Minh Hien",    {0xA4, 0xB2, 0xC5, 0xD9}}, // Người số 2
-    {"Giang Vien",    {0x12, 0x34, 0x56, 0x78}}  // Người số 3
+    {"Duong Dep Trai 2",    {0xA4, 0xB2, 0xC5, 0xD9}}, // Người số 2
+    {"Duong Dep Trai 3",    {0xA4, 0xAA, 0x43, 0xB0}}  // Người số 3
 };
 
 // Tính số lượng người trong danh sách

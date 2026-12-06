@@ -1,7 +1,6 @@
 #ifndef __TEMP_HUMI_MONITOR__
 #define __TEMP_HUMI_MONITOR__
 
-#define FIRE_THRESHOLD 40.0  // Ngưỡng nhiệt độ để báo cháy
 #include <Arduino.h>
 #include "LiquidCrystal_I2C.h"
 #include "DHT20.h"

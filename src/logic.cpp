@@ -1,7 +1,9 @@
 #include "logic.h"
 #include "global.h"
+#include "device_settings.h"
+#include "task_network_setup.h"
 
-const char CORRECT_PASSWORD[7] = "123456";
+char CORRECT_PASSWORD[7] = "123456";
 
 // Hàm tiện ích để reset trạng thái nhập liệu (BÊN TRONG MUTEX)
 void reset_input_unsafe() {
@@ -10,7 +12,30 @@ void reset_input_unsafe() {
 }
 
 void logic_task(void *pvParameters) {
+    char pendingNewPassword[7] = {0};
+    unsigned long changeMessageStart = 0;
+    uint32_t wifiSession = 0;
+    bool wifiDisplayDismissed = false;
+    SystemState stateBeforeWifi = INITIAL;
     while (1) {
+        NetworkSetupDisplay wifiDisplay;
+        if (network_setup_get_display(wifiDisplay)) {
+            xSemaphoreTake(g_logicMutex, portMAX_DELAY);
+            if (wifiSession != wifiDisplay.session) {
+                wifiSession = wifiDisplay.session;
+                wifiDisplayDismissed = false;
+            }
+            if (!wifiDisplay.active) {
+                wifiDisplayDismissed = false;
+                if (g_systemState == WIFI_SETUP) g_systemState = stateBeforeWifi;
+            } else if (!wifiDisplayDismissed && (g_systemState == INITIAL || g_systemState == LOCKED)) {
+                stateBeforeWifi = g_systemState;
+                g_systemState = WIFI_SETUP;
+            }
+            xSemaphoreGive(g_logicMutex);
+        }
+        bool savePasswordRequested = false;
+        char passwordToSave[7] = {0};
         // === PHẦN 1: XỬ LÝ PHÍM BẤM ===
         bool keyReadyLocal = false;
         char newKeyLocal = 0;
@@ -38,7 +63,31 @@ void logic_task(void *pvParameters) {
             }
 
             switch (stateLocal) {
+                case WIFI_SETUP:
+                    if (newKeyLocal == 'C' || newKeyLocal == 'D' || newKeyLocal == '*') {
+                        xSemaphoreTake(g_logicMutex, portMAX_DELAY);
+                        if (g_systemState == WIFI_SETUP) {
+                            wifiDisplayDismissed = true;
+                            reset_input_unsafe();
+                            if (newKeyLocal == 'D') {
+                                memset(pendingNewPassword, 0, sizeof(pendingNewPassword));
+                                g_systemState = CHANGE_PASSWORD_OLD;
+                            } else g_systemState = newKeyLocal == 'C' ? LOCKED : stateBeforeWifi;
+                        }
+                        xSemaphoreGive(g_logicMutex);
+                    }
+                    break;
                 case INITIAL:
+                    if (newKeyLocal == 'D') {
+                        if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+                            if (g_systemState == stateLocal) {
+                                reset_input_unsafe();
+                                memset(pendingNewPassword, 0, sizeof(pendingNewPassword));
+                                g_systemState = CHANGE_PASSWORD_OLD;
+                            }
+                            xSemaphoreGive(g_logicMutex);
+                        }
+                    }
                     if (newKeyLocal == 'C') { 
                         if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
                             g_systemState = LOCKED; 
@@ -48,6 +97,16 @@ void logic_task(void *pvParameters) {
                     break;
 
                 case LOCKED:
+                    if (newKeyLocal == 'D') {
+                        if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+                            if (g_systemState == stateLocal) {
+                                reset_input_unsafe();
+                                memset(pendingNewPassword, 0, sizeof(pendingNewPassword));
+                                g_systemState = CHANGE_PASSWORD_OLD;
+                            }
+                            xSemaphoreGive(g_logicMutex);
+                        }
+                    }
                     if (newKeyLocal >= '0' && newKeyLocal <= '9') {
                         if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
                             reset_input_unsafe();
@@ -85,33 +144,46 @@ void logic_task(void *pvParameters) {
                         xSemaphoreGive(g_logicMutex);
                     }
                     break;
-                 case FIRE_ALARM:
-                
-                
-                    if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                        if (g_doorState == false) { 
-                            g_doorState = true;     
-                            xSemaphoreGive(g_doorSemaphore); 
+                case CHANGE_PASSWORD_OLD:
+                case CHANGE_PASSWORD_NEW:
+                case CHANGE_PASSWORD_CONFIRM:
+                    if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+                        if (g_systemState != stateLocal) {
+                            xSemaphoreGive(g_logicMutex);
+                            break;
+                        }
+                        if (newKeyLocal == '*') {
+                            reset_input_unsafe();
+                            memset(pendingNewPassword, 0, sizeof(pendingNewPassword));
+                            g_systemState = LOCKED;
+                        } else if (newKeyLocal >= '0' && newKeyLocal <= '9' && g_passwordIndex < 6) {
+                            g_enteredPassword[g_passwordIndex++] = newKeyLocal;
+                        } else if (newKeyLocal == '#' && g_passwordIndex == 6) {
+                            if (stateLocal == CHANGE_PASSWORD_OLD) {
+                                if (strcmp(g_enteredPassword, CORRECT_PASSWORD) == 0) {
+                                    g_systemState = CHANGE_PASSWORD_NEW;
+                                } else {
+                                    g_wrongAttempts++;
+                                    g_systemState = g_wrongAttempts >= 3 ? SYSTEM_LOCKED_DOWN : INCORRECT_PASSWORD;
+                                    if (g_wrongAttempts >= 3) g_lockoutTimer = 50;
+                                }
+                            } else if (stateLocal == CHANGE_PASSWORD_NEW) {
+                                memcpy(pendingNewPassword, g_enteredPassword, sizeof(pendingNewPassword));
+                                g_systemState = CHANGE_PASSWORD_CONFIRM;
+                            } else if (strcmp(g_enteredPassword, pendingNewPassword) == 0) {
+                                memcpy(passwordToSave, pendingNewPassword, sizeof(passwordToSave));
+                                g_systemState = CHANGE_PASSWORD_SAVING;
+                                savePasswordRequested = true;
+                            } else {
+                                g_systemState = PASSWORD_MISMATCH;
+                                changeMessageStart = millis();
+                            }
+                            reset_input_unsafe();
                         }
                         xSemaphoreGive(g_logicMutex);
                     }
-                    if (newKeyLocal == 'B'){
-                        if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-                            
-                            
-                            g_systemState = INITIAL;
-                            
-                            g_doorState = false; 
-                            
-                            reset_input_unsafe();
-                            xSemaphoreGive(g_logicMutex);
-                        }
-                        
-                        xSemaphoreGive(g_doorSemaphore);
-                    }         
                     break;
-           
-                
+
                 default:
                     if (newKeyLocal == '*') {
                         if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
@@ -125,6 +197,20 @@ void logic_task(void *pvParameters) {
         }
         
         // === PHẦN 2: XỬ LÝ LOGIC (TIMER, KIỂM TRA) ===
+        // Write NVS outside g_logicMutex, then show the result only if this flow is still active.
+        if (savePasswordRequested) {
+            bool saved = device_settings_save_password(passwordToSave);
+            memset(passwordToSave, 0, sizeof(passwordToSave));
+            memset(pendingNewPassword, 0, sizeof(pendingNewPassword));
+            xSemaphoreTake(g_logicMutex, portMAX_DELAY);
+            if (g_systemState == CHANGE_PASSWORD_SAVING) {
+                g_systemState = saved ? PASSWORD_CHANGED : PASSWORD_SAVE_FAILED;
+                if (saved) g_wrongAttempts = 0;
+                changeMessageStart = millis();
+            }
+            xSemaphoreGive(g_logicMutex);
+        }
+
         SystemState currentState;
         if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
             currentState = g_systemState;
@@ -134,6 +220,16 @@ void logic_task(void *pvParameters) {
         }
 
         switch (currentState) {
+            case PASSWORD_CHANGED:
+            case PASSWORD_MISMATCH:
+            case PASSWORD_SAVE_FAILED:
+                if (millis() - changeMessageStart >= 2000) {
+                    if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+                        if (g_systemState == currentState) g_systemState = LOCKED;
+                        xSemaphoreGive(g_logicMutex);
+                    }
+                }
+                break;
             case CHECKING_PASSWORD: {
                 char localEntered[7] = {0};
                 if (g_logicMutex != NULL && xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(100)) == pdTRUE) {

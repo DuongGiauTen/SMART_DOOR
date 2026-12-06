@@ -58,19 +58,10 @@ void reconnect() {
 
 // --- 3. TASK CHÍNH (LOGIC GỬI DỮ LIỆU) ---
 void coreiot_task(void *pvParameters) {
-    // Chờ mạng Internet
-    // Serial.println("CoreIoT: Waiting for Internet...");
-    // xSemaphoreTake(xBinarySemaphoreInternet, portMAX_DELAY); 
-    // xSemaphoreGive(xBinarySemaphoreInternet);
+    Serial.println("CoreIoT: waiting for network setup task...");
+    xSemaphoreTake(xBinarySemaphoreInternet, portMAX_DELAY);
+    xSemaphoreGive(xBinarySemaphoreInternet);
 
-    Serial.println("CoreIoT Task Started");
-
-    // ---  KẾT NỐI WIFI TRỰC TIẾP ---
-    Serial.println("Forcing WiFi Connection...");
-    WiFi.begin(WIFI_SSID, WIFI_PASS); 
-    // -------------------------------------------------
-
-    // Vòng lặp chờ (giữ nguyên như cũ)
     while (WiFi.status() != WL_CONNECTED) {
         Serial.print("."); // In dấu chấm cho gọn
         vTaskDelay(1000 / portTICK_PERIOD_MS); 
@@ -85,7 +76,7 @@ void coreiot_task(void *pvParameters) {
     // Biến theo dõi trạng thái cũ
     bool lastDoorState = false;
     unsigned long lastSensorTime = 0;
-    const unsigned long SENSOR_INTERVAL = 5000; // 5 giây gửi nhiệt độ 1 lần
+    const unsigned long SENSOR_INTERVAL = 1000; // Gửi nhiệt độ, độ ẩm và trạng thái cửa mỗi giây
 
     // Lấy trạng thái ban đầu
     if (xSemaphoreTake(g_logicMutex, portMAX_DELAY) == pdTRUE) {
@@ -97,45 +88,19 @@ void coreiot_task(void *pvParameters) {
         if (!client.connected()) reconnect();
         client.loop();
 
-       // --- KIỂM TRA TRẠNG THÁI BÁO CHÁY ---
-        SystemState currentStateIot = INITIAL;
-        if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-            currentStateIot = g_systemState;
-            xSemaphoreGive(g_logicMutex);
-        }
-
-        // Nếu đang cháy, gửi cảnh báo liên tục hoặc ưu tiên
-        if (currentStateIot == FIRE_ALARM) {
-            StaticJsonDocument<200> doc;
-            doc["alarm_status"] = 1; // Bật Widget Alarm đỏ rực
-            doc["door_history"] = "KHẨN CẤP: CHÁY NHÀ!";
-            
-            char buffer[200];
-            serializeJson(doc, buffer);
-            client.publish(TOPIC_TELEMETRY, buffer);
-            
-            Serial.println(">> FIRE ALARM SENT TO CLOUD!");
-            vTaskDelay(2000); // Gửi mỗi 2 giây để spam cảnh báo
-            continue; // Bỏ qua các việc khác
-        } 
-        else {
-            // Nếu không cháy thì gửi:
-            // doc["alarm_status"] = "SAFE"; 
-            // (Để Widget Alarm tắt đi)
-        }       
-
-        // --- A. GỬI LỊCH SỬ CỬA (EVENT-BASED) ---
         bool currentDoorState = false;
+        bool doorStateReady = false;
         String unlockSourceLocal = ""; // Biến tạm để copy chuỗi ra ngoài
 
         if (xSemaphoreTake(g_logicMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
             currentDoorState = g_doorState;
+            doorStateReady = true;
             // Copy tên người mở cửa ra biến tạm để xử lý (tránh giữ mutex lâu)
             unlockSourceLocal = g_unlockSource; 
             xSemaphoreGive(g_logicMutex);
         }
 
-        if (currentDoorState != lastDoorState) {
+        if (doorStateReady && currentDoorState != lastDoorState) {
             StaticJsonDocument<512> doc; // Tăng size lên xíu vì chuỗi tên có thể dài
             
             if (currentDoorState == true) {
@@ -158,7 +123,7 @@ void coreiot_task(void *pvParameters) {
         }
         // --- B. GỬI NHIỆT ĐỘ/ĐỘ ẨM (PERIODIC) ---
         // Dùng millis() để gửi định kỳ mà không chặn luồng A
-        if (millis() - lastSensorTime > SENSOR_INTERVAL) {
+        if (millis() - lastSensorTime >= SENSOR_INTERVAL) {
             lastSensorTime = millis();
             
             float t = 0, h = 0;
@@ -171,11 +136,8 @@ void coreiot_task(void *pvParameters) {
             StaticJsonDocument<256> doc;
             doc["temperature"] = t;
             doc["humidity"] = h;
+            if (doorStateReady) doc["door_status"] = currentDoorState;
 
-            if (currentStateIot != FIRE_ALARM) {
-                doc["alarm_status"] = 0; 
-            }
-            
             char buffer[256];
             serializeJson(doc, buffer);
             client.publish(TOPIC_TELEMETRY, buffer);
